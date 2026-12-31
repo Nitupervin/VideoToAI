@@ -2,6 +2,12 @@
 
 A lightweight Windows desktop application that converts a public video URL or local video file into a timestamped visual PDF report and a matching UTF-8 plain-text transcript.
 
+## Download
+
+[![Download for Windows](https://img.shields.io/badge/Download-Windows-blue?style=for-the-badge&logo=windows)](https://github.com/Nitupervin/VideoToAI/releases/latest)
+
+Free and open-source. No Python installation required.
+
 ## Screenshots
 
 | Ready | Completed |
