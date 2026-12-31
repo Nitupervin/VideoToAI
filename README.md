@@ -2,6 +2,12 @@
 
 A lightweight Windows desktop application that converts a public video URL or local video file into a timestamped visual PDF report and a matching UTF-8 plain-text transcript.
 
+## Screenshots
+
+| Ready | Completed |
+| --- | --- |
+| ![Video to AI ready state](screenshots/videotoai_gui_ready.png) | ![Video to AI completed state](screenshots/videotoai_gui_complete.png) |
+
 ## Features
 
 - **Flexible input sources**: Supports public `http://` / `https://` video URLs (via `yt-dlp`) and local video files (`.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`, `.m4v`, `.wmv`, `.mpeg`, `.mpg`).
