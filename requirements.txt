@@ -1,0 +1,6 @@
+# Windows x64, Python 3.12.10. Direct application dependencies.
+# Tkinter comes with Python. yt-dlp and FFmpeg are external executables.
+av==16.0.1
+Pillow==13.0.0
+reportlab==5.2.0
+faster-whisper==1.2.1
