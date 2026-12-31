@@ -1,6 +1,7 @@
-import html, ipaddress, json, math, os, re, shutil, subprocess, sys, tempfile, time
+import hashlib, html, ipaddress, json, math, os, re, shutil, subprocess, sys, tempfile, time, zipfile
 from pathlib import Path
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 import av
 from PIL import Image
 from report import write_report
@@ -21,10 +22,19 @@ def seconds(value):
     return sum(v * 60**i for i, v in enumerate(reversed(parts)))
 
 
+def tools_dir():
+    local_app_data = os.environ.get('LOCALAPPDATA')
+    base = Path(local_app_data) if local_app_data else (Path.home() / '.videotoai')
+    return base / 'VideoToAI' / 'bin'
+
+
 def executable(name):
     found = shutil.which(name)
     if found:
         return found
+    managed = tools_dir() / f'{name}.exe'
+    if managed.is_file():
+        return str(managed)
     local_app_data = os.environ.get('LOCALAPPDATA')
     if not local_app_data:
         return None
@@ -32,6 +42,86 @@ def executable(name):
     if not root.is_dir():
         return None
     return next(root.glob(('**/ffmpeg.exe' if name == 'ffmpeg' else 'yt-dlp.yt-dlp_*/yt-dlp.exe')), None)
+
+
+def missing_tools():
+    return [name for name in ('yt-dlp', 'ffmpeg') if not executable(name)]
+
+
+_TOOL_SOURCES = {
+    'yt-dlp': {
+        'url': 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp.exe',
+        'checksum_url': 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/SHA2-256SUMS',
+        'checksum_target': 'yt-dlp.exe',
+        'license': 'The Unlicense',
+    },
+    'ffmpeg': {
+        'url': 'https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/ffmpeg-master-latest-win64-gpl.zip',
+        'checksum_url': 'https://github.com/BtbN/FFmpeg-Builds/releases/latest/download/checksums.sha256',
+        'checksum_target': 'ffmpeg-master-latest-win64-gpl.zip',
+        'license': 'GPL-3.0',
+    },
+}
+
+
+def _fetch_expected_sha256(checksum_url, target_name):
+    req = Request(checksum_url, headers={'User-Agent': 'VideoToAI'})
+    with urlopen(req, timeout=30) as resp:
+        text = resp.read().decode('utf-8', errors='replace')
+    for line in text.splitlines():
+        parts = line.strip().split()
+        if len(parts) >= 2 and parts[-1].lstrip('*') == target_name:
+            digest = parts[0].lower()
+            if re.fullmatch(r'[0-9a-f]{64}', digest):
+                return digest
+    raise RuntimeError(f'Could not find SHA-256 checksum for {target_name}.')
+
+
+def install_tool(name, progress=None, cancel=None):
+    spec = _TOOL_SOURCES[name]
+    dest_dir = tools_dir()
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    if progress:
+        progress(f'Fetching {name} checksum…', 0.05)
+    expected = _fetch_expected_sha256(spec['checksum_url'], spec['checksum_target'])
+    with tempfile.TemporaryDirectory(prefix=f'VideoToAI-{name}-') as tmp:
+        tmp_file = Path(tmp) / spec['checksum_target']
+        req = Request(spec['url'], headers={'User-Agent': 'VideoToAI'})
+        hasher = hashlib.sha256()
+        with urlopen(req, timeout=60) as resp, tmp_file.open('wb') as out:
+            total = int(resp.headers.get('Content-Length') or 0)
+            done = 0
+            while True:
+                if cancel and cancel.is_set():
+                    raise Cancelled()
+                chunk = resp.read(65536)
+                if not chunk:
+                    break
+                out.write(chunk)
+                hasher.update(chunk)
+                done += len(chunk)
+                if progress:
+                    frac = 0.1 + (0.75 * done / total) if total > 0 else 0.5
+                    progress(f'Downloading {name}…', min(0.85, frac))
+        if hasher.hexdigest().lower() != expected:
+            raise RuntimeError(f'SHA-256 verification failed for {name}.')
+        if progress:
+            progress(f'Installing {name}…', 0.92)
+        if name == 'yt-dlp':
+            shutil.move(str(tmp_file), str(dest_dir / 'yt-dlp.exe'))
+        else:
+            with zipfile.ZipFile(tmp_file) as zf:
+                exe_member = next((m for m in zf.namelist() if m.lower().endswith('/bin/ffmpeg.exe')), None)
+                if not exe_member:
+                    raise RuntimeError('ffmpeg.exe was not found in the downloaded archive.')
+                with zf.open(exe_member) as src, (dest_dir / 'ffmpeg.exe').open('wb') as dst:
+                    shutil.copyfileobj(src, dst)
+                lic_member = next((m for m in zf.namelist() if m.lower().endswith('/license.txt')), None)
+                if lic_member:
+                    with zf.open(lic_member) as src, (dest_dir / 'FFMPEG-LICENSE.txt').open('wb') as dst:
+                        shutil.copyfileobj(src, dst)
+    if progress:
+        progress(f'{name} installed', 1.0)
 
 
 def _validate_public_url(url):
@@ -223,8 +313,12 @@ def speech(path, folder, start, stop, update):
         update('Transcribing locally…' if fraction else 'Loading Whisper Small · first use downloads model weights…',
                .30+.19*fraction)
     try:
-        run([sys.executable, Path(__file__).with_name('speech.py').resolve(),audio,
-             str(0 if ff else start),str(stop-start)], folder,tick)
+        worker_cmd = (
+            [sys.executable, '--speech-worker']
+            if getattr(sys, 'frozen', False)
+            else [sys.executable, Path(__file__).with_name('speech.py').resolve()]
+        )
+        run(worker_cmd + [audio, str(0 if ff else start), str(stop-start)], folder, tick)
     except RuntimeError as e:
         raise RuntimeError('Local Whisper transcription failed. First use needs internet access to download Small. '
                            'You can also place a matching .srt file beside the video.\n'+str(e)) from e

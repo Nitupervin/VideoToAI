@@ -24,6 +24,10 @@ This project relies on the following third-party Python packages and external to
 
 ## External Tools & Model Weights (Not Bundled)
 
-- **yt-dlp** (`https://github.com/yt-dlp/yt-dlp`) — The Unlicense. Installed separately by the user for public URL downloads.
-- **FFmpeg** (`https://ffmpeg.org/`) — LGPL-2.1-or-later or GPL-3.0 depending on the user's installed build. Installed separately by the user.
+- **yt-dlp** (`https://github.com/yt-dlp/yt-dlp`) — The Unlicense. Not bundled; optionally downloaded by user approval from official GitHub Releases with SHA-256 verification into `%LOCALAPPDATA%\VideoToAI\bin` or installed separately.
+- **FFmpeg** (`https://ffmpeg.org/`) — GPL-3.0 (BtbN official Windows build `ffmpeg-master-latest-win64-gpl.zip` when downloaded via optional first-time setup with SHA-256 verification into `%LOCALAPPDATA%\VideoToAI\bin`, along with `FFMPEG-LICENSE.txt`), or LGPL-2.1-or-later / GPL-3.0 if installed separately by the user.
 - **Faster Whisper `small` model** — MIT License (derived from OpenAI Whisper). Downloaded on first local transcription from Hugging Face Hub and cached locally.
+
+## Packaging Tool (Build-Time Only)
+
+- **PyInstaller** (`6.22.3`, `https://pyinstaller.org/`) — GPL-2.0-or-later with Bootloader Exception (permits distributing frozen executables under the project's own license).

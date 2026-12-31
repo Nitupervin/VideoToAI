@@ -8,7 +8,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
 
-from engine import Cancelled, process
+from engine import Cancelled, executable, install_tool, missing_tools, process, tools_dir
 
 APP_TITLE = "Video to AI"
 
@@ -36,6 +36,7 @@ class VideoToAIApp:
         self.root.minsize(max(710,self.root.winfo_reqwidth()),self.root.winfo_reqheight())
         self.root.protocol("WM_DELETE_WINDOW", self._close)
         self.root.after(100, self._poll_events)
+        self.root.after(250, self._check_tools_on_startup)
 
     def _build_ui(self) -> None:
         style = ttk.Style(self.root)
@@ -121,6 +122,15 @@ class VideoToAIApp:
         if not (source.lower().startswith(("https://", "http://")) or Path(source).is_file()):
             messagebox.showerror(APP_TITLE, "That source is not a valid URL or an existing local file.", parent=self.root)
             return
+        if source.lower().startswith(("https://", "http://")) and not executable("yt-dlp"):
+            if not self._prompt_install_tools(["yt-dlp"] + ([] if executable("ffmpeg") else ["ffmpeg"])):
+                messagebox.showerror(APP_TITLE, "yt-dlp is required to download public video URLs.", parent=self.root)
+                return
+            self._start_tool_install(["yt-dlp"] + ([] if executable("ffmpeg") else ["ffmpeg"]), then_run=(source, self.mode_var.get(), self.start_var.get().strip(), self.end_var.get().strip()))
+            return
+        self._launch_job(source, self.mode_var.get(), self.start_var.get().strip(), self.end_var.get().strip())
+
+    def _launch_job(self, source: str, mode: str, start: str, end: str) -> None:
         self.cancel_event = threading.Event()
         self.busy = True
         self.progress_var.set(0)
@@ -128,8 +138,52 @@ class VideoToAIApp:
         self.run_button.configure(state="disabled")
         self.cancel_button.configure(state="normal")
         self.open_button.configure(state="disabled")
-        self.worker = threading.Thread(target=self._run_job, args=(source, self.mode_var.get(), self.start_var.get().strip(), self.end_var.get().strip()), daemon=True)
+        self.worker = threading.Thread(target=self._run_job, args=(source, mode, start, end), daemon=True)
         self.worker.start()
+
+    def _check_tools_on_startup(self) -> None:
+        missing = missing_tools()
+        if missing and not self.busy and self._prompt_install_tools(missing):
+            self._start_tool_install(missing)
+
+    def _prompt_install_tools(self, tools: list[str]) -> bool:
+        details = []
+        if "yt-dlp" in tools:
+            details.append("• yt-dlp (The Unlicense) — downloads public video URLs")
+        if "ffmpeg" in tools:
+            details.append("• FFmpeg (GPL-3.0) — stream muxing and audio extraction")
+        msg = (
+            "Optional external tools were not found on this PC:\n\n"
+            + "\n".join(details)
+            + f"\n\nDownload and verify (SHA-256) from official GitHub releases into:\n{tools_dir()}?\n\n"
+            + "(You can click No to skip and process local videos offline.)"
+        )
+        return messagebox.askyesno(APP_TITLE, msg, parent=self.root)
+
+    def _start_tool_install(self, tools: list[str], then_run: tuple[str, str, str, str] | None = None) -> None:
+        self.cancel_event = threading.Event()
+        self.busy = True
+        self.progress_var.set(0)
+        self.status_var.set("Preparing tool download…")
+        self.run_button.configure(state="disabled")
+        self.cancel_button.configure(state="normal")
+        self.worker = threading.Thread(target=self._run_tool_install, args=(tools, then_run), daemon=True)
+        self.worker.start()
+
+    def _run_tool_install(self, tools: list[str], then_run: tuple[str, str, str, str] | None) -> None:
+        try:
+            total = len(tools)
+            for idx, name in enumerate(tools):
+                install_tool(
+                    name,
+                    lambda msg, frac, i=idx: self.events.put(("progress", msg, (i + frac) / total)),
+                    self.cancel_event,
+                )
+            self.events.put(("tools_done", then_run))
+        except Cancelled:
+            self.events.put(("cancelled",))
+        except Exception as exc:
+            self.events.put(("error", f"Tool setup failed:\n{exc}"))
 
     def _run_job(self, source: str, mode: str, start: str, end: str) -> None:
         output = Path.home() / "Videos" / "VideoToAI"
@@ -171,6 +225,13 @@ class VideoToAIApp:
                     self.progress_var.set(1)
                     self._finish_controls()
                     messagebox.showinfo(APP_TITLE, f"Saved report and transcript in:\n{self.last_outputs[0].parent}", parent=self.root)
+                elif kind == "tools_done":
+                    then_run = event[1]
+                    self.status_var.set("External tools ready")
+                    self.progress_var.set(1)
+                    self._finish_controls()
+                    if then_run:
+                        self._launch_job(*then_run)
                 elif kind == "cancelled":
                     self.status_var.set("Cancelled. Temporary files were cleaned up.")
                     self._finish_controls()
@@ -223,6 +284,10 @@ class VideoToAIApp:
 
 
 def main() -> None:
+    if len(sys.argv) >= 2 and sys.argv[1] == "--speech-worker":
+        import speech
+        speech.main(sys.argv[2:])
+        return
     root = tk.Tk()
     VideoToAIApp(root)
     root.mainloop()

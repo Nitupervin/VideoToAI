@@ -2,12 +2,6 @@
 
 A lightweight Windows desktop application that converts a public video URL or local video file into a timestamped visual PDF report and a matching UTF-8 plain-text transcript.
 
-## Screenshots
-
-| Ready | Completed |
-| --- | --- |
-| ![Video to AI ready state](screenshots/videotoai_gui_ready.png) | ![Video to AI completed state](screenshots/videotoai_gui_complete.png) |
-
 ## Features
 
 - **Flexible input sources**: Supports public `http://` / `https://` video URLs (via `yt-dlp`) and local video files (`.mp4`, `.mkv`, `.mov`, `.avi`, `.webm`, `.m4v`, `.wmv`, `.mpeg`, `.mpg`).
@@ -33,6 +27,15 @@ A lightweight Windows desktop application that converts a public video URL or lo
   - `FFmpeg` (on `PATH` or installed via WinGet)
 
 ## Installation
+
+### Option A: Standalone Windows Release (No Python Required)
+
+1. Download and extract `VideoToAI-win64.zip` from the GitHub Releases page (keep `VideoToAI.exe` and the `_internal` folder together in the same directory).
+2. Verify the archive checksum against `VideoToAI-win64.zip.sha256` if desired.
+3. Double-click `VideoToAI.exe` to launch.
+4. On first launch, if `yt-dlp` or `FFmpeg` are not found, Video to AI offers to download and SHA-256 verify them from their official GitHub releases into `%LOCALAPPDATA%\VideoToAI\bin` (or you can install them manually via `winget install yt-dlp.yt-dlp` and `winget install yt-dlp.FFmpeg`). You can skip this if you only process local videos.
+
+### Option B: Run from Source
 
 1. Clone or download this repository.
 2. Create and activate a Python 3.12 virtual environment:
